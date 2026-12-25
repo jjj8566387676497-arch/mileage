@@ -40,5 +40,5 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "../$APP_NAME.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: mileage-apk
+          name: 跑步紀錄
           path: "*.apk"
