@@ -5,8 +5,25 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(MaterialApp(
-    theme: ThemeData(colorSchemeSeed: Colors.teal), home: const Home()));
+final red = ValueNotifier<bool>(true); // 紅光夜視模式
+
+void main() => runApp(ValueListenableBuilder<bool>(
+    valueListenable: red,
+    builder: (_, isRed, __) {
+      final c = isRed ? const Color(0xFFFF5A4D) : const Color(0xFFB8F25A);
+      final base = ThemeData.dark();
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: base.copyWith(
+          scaffoldBackgroundColor: Colors.black,
+          colorScheme: ColorScheme.dark(
+              primary: c, onPrimary: Colors.black, surface: Colors.black),
+          textTheme: base.textTheme.apply(bodyColor: c, displayColor: c),
+          iconTheme: IconThemeData(color: c),
+        ),
+        home: const Home(),
+      );
+    }));
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -17,21 +34,24 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   final tts = FlutterTts();
   final stepInput = TextEditingController(text: '1');
+  SharedPreferences? prefs;
   StreamSubscription<Position>? sub;
   Timer? timer;
   Position? last;
-  DateTime? start, stopAt;
-  int step = 1000; // 語音間隔（公尺）
-  int nextMark = 1000;
+  DateTime? since; // 目前這段開始時間，暫停時為 null
+  Duration saved = Duration.zero;
   double meters = 0;
-  bool busy = false;
-  String msg = '按「開始」記錄';
+  int step = 1000, nextMark = 1000;
+  bool paused = false, busy = false;
+  String msg = '準備開跑';
   List<String> history = [];
 
+  bool get active => sub != null;
   Duration get elapsed =>
-      start == null
-      ? Duration.zero
-      : (stopAt ?? DateTime.now()).difference(start!);
+      saved + (since == null ? Duration.zero : DateTime.now().difference(since!));
+  String get time => elapsed.toString().split('.').first;
+  String label(int m) =>
+      m < 1000 ? '$m公尺' : '${m % 1000 == 0 ? m ~/ 1000 : m / 1000}公里';
 
   @override
   void initState() {
@@ -41,78 +61,57 @@ class _HomeState extends State<Home> {
 
   Future<void> setup() async {
     final p = await SharedPreferences.getInstance();
-    if (mounted) {
-      setState(() {
-        history = p.getStringList('trips') ?? [];
-        step = p.getInt('step') ?? 1000;
-        nextMark = step;
-        stepInput.text = '${step % 1000 == 0 ? step ~/ 1000 : step / 1000}';
-      });
-    }
+    if (!mounted) return;
+    red.value = p.getBool('red') ?? true;
+    setState(() {
+      prefs = p;
+      history = p.getStringList('trips') ?? [];
+      step = nextMark = p.getInt('step') ?? 1000;
+      stepInput.text = '${step % 1000 == 0 ? step ~/ 1000 : step / 1000}';
+    });
     await tts.setLanguage('zh-TW');
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await tts.setSharedInstance(true);
-      await tts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback, [
-        IosTextToSpeechAudioCategoryOptions.mixWithOthers,
-        IosTextToSpeechAudioCategoryOptions.duckOthers,
-      ]);
-    }
   }
 
-  LocationSettings settings() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.best,
-        distanceFilter: 5,
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: '里程記錄中',
-          notificationText: 'App 正在背景記錄距離',
-          enableWakeLock: true,
-        ),
-      );
+  Future<void> start() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      setState(() => msg = '請開啟手機定位');
+      return;
     }
-    return AppleSettings(
-      accuracy: LocationAccuracy.best,
-      distanceFilter: 5,
-      activityType: ActivityType.fitness,
-      pauseLocationUpdatesAutomatically: false,
-      allowBackgroundLocationUpdates: true,
-      showBackgroundLocationIndicator: true,
-    );
-  }
-
-  Future<bool> allowed() async {
-    if (!await Geolocator.isLocationServiceEnabled()) return false;
     var p = await Geolocator.checkPermission();
     if (p == LocationPermission.denied) {
       p = await Geolocator.requestPermission();
     }
-    return p == LocationPermission.always ||
-        p == LocationPermission.whileInUse;
-  }
-
-  Future<void> begin() async {
-    if (!await allowed()) {
-      setState(() => msg = '請開啟定位服務並允許權限');
+    if (p != LocationPermission.always && p != LocationPermission.whileInUse) {
+      setState(() => msg = '請允許定位權限');
       return;
     }
     setState(() {
       meters = 0;
+      saved = Duration.zero;
+      since = DateTime.now();
       nextMark = step;
-      stopAt = null;
       last = null;
-      start = DateTime.now();
+      paused = false;
       msg = '記錄中';
     });
-    sub = Geolocator.getPositionStream(locationSettings: settings())
-        .listen(onPosition, onError: (_) => setState(() => msg = '定位發生錯誤'));
-    timer = Timer.periodic(
-        const Duration(seconds: 1), (_) => setState(() {}));
+    sub = Geolocator.getPositionStream(
+      locationSettings: AndroidSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 5,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: '跑步記錄中',
+          notificationText: '關閉螢幕仍會繼續',
+          enableWakeLock: true,
+        ),
+      ),
+    ).listen(onPosition, onError: (_) => setState(() => msg = '定位發生錯誤'));
+    timer =
+        Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     tts.speak('開始記錄');
   }
 
   void onPosition(Position p) {
-    if (p.accuracy > 30) return; // 忽略不準的點
+    if (paused || p.accuracy > 30) return;
     if (last != null) {
       meters += Geolocator.distanceBetween(
           last!.latitude, last!.longitude, p.latitude, p.longitude);
@@ -120,129 +119,166 @@ class _HomeState extends State<Home> {
     last = p;
     if (meters >= nextMark) {
       final mark = meters ~/ step * step;
-      tts.speak('已完成${label(mark)}，用時'
-          '${elapsed.inHours}小時${elapsed.inMinutes % 60}分${elapsed.inSeconds % 60}秒');
+      tts.speak('已完成${label(mark)}，用時${elapsed.inHours}小時'
+          '${elapsed.inMinutes % 60}分${elapsed.inSeconds % 60}秒');
       nextMark = mark + step;
     }
     setState(() {});
   }
 
-  String label(int m) =>
-      m < 1000 ? '$m公尺' : '${m % 1000 == 0 ? m ~/ 1000 : m / 1000}公里';
-
-  Future<void> setStep(int v) async {
+  void togglePause() {
     setState(() {
-      step = v;
-      nextMark = (meters ~/ v + 1) * v;
+      if (paused) {
+        since = DateTime.now();
+      } else {
+        saved = elapsed;
+        since = null;
+      }
+      paused = !paused;
+      last = null; // 暫停期間移動的距離不計
+      msg = paused ? '已暫停' : '記錄中';
     });
-    final p = await SharedPreferences.getInstance();
-    await p.setInt('step', v);
+    tts.speak(paused ? '暫停' : '繼續');
+  }
+
+  Future<void> finish() async {
+    saved = elapsed;
+    since = null;
+    await sub?.cancel();
+    sub = null;
+    timer?.cancel();
+    final km = (meters / 1000).toStringAsFixed(2);
+    history.insert(
+        0, '${DateTime.now().toString().substring(0, 16)}\n$km 公里　$time');
+    await prefs?.setStringList('trips', history);
+    tts.speak('記錄結束，總共$km公里');
+    setState(() {
+      paused = false;
+      msg = '已儲存';
+    });
+  }
+
+  Future<bool> confirm(String title) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(title: Text(title), actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, true), child: const Text('確定')),
+        ]),
+      ) ??
+      false;
+
+  Future<void> reset() async {
+    if (!await confirm('歸零目前的距離和時間？')) return;
+    setState(() {
+      meters = 0;
+      saved = Duration.zero;
+      since = active && !paused ? DateTime.now() : null;
+      nextMark = step;
+      last = null;
+    });
+  }
+
+  Future<void> remove(int i) async {
+    final item = history[i];
+    if (!await confirm('刪除這筆紀錄？\n$item')) return;
+    setState(() => history.remove(item));
+    await prefs?.setStringList('trips', history);
   }
 
   void applyStep() {
     final km = double.tryParse(stepInput.text.trim().replaceAll(',', '.'));
-    final ok = km != null && km >= 0.05 && km <= 100;
-    if (ok) setStep((km * 1000).round());
     FocusScope.of(context).unfocus();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok
-            ? '已設定每${label((km * 1000).round())}播報'
-            : '請輸入 0.05 到 100 之間的公里數')));
-  }
-
-  Future<void> reset() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('歸零目前的距離和時間？'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          TextButton(
-              onPressed: () => Navigator.pop(c, true), child: const Text('歸零')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() {
-      meters = 0;
-      nextMark = step;
-      last = null;
-      start = sub == null ? null : DateTime.now();
-      stopAt = null;
-    });
-  }
-
-  Future<void> end() async {
-    await sub?.cancel();
-    sub = null;
-    timer?.cancel();
-    stopAt = DateTime.now();
-    final km = (meters / 1000).toStringAsFixed(2);
-    final date = start!.toString().substring(0, 16);
-    history.insert(0, '$date　$km 公里　${elapsed.toString().split('.').first}');
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('trips', history);
-    await tts.speak('記錄結束，總共$km公里');
-    setState(() => msg = '已儲存');
-  }
-
-  Future<void> toggle() async {
-    if (busy) return;
-    busy = true;
-    try {
-      await (sub == null ? begin() : end());
-    } finally {
-      busy = false;
+    if (km == null || km < 0.05 || km > 100) {
+      setState(() => msg = '請輸入 0.05 到 100 公里');
+      return;
     }
+    setState(() {
+      step = (km * 1000).round();
+      nextMark = (meters ~/ step + 1) * step;
+      msg = '每${label(step)}播報';
+    });
+    prefs?.setInt('step', step);
   }
+
+  Widget big(String text, VoidCallback onTap) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 72)),
+            onPressed: () async {
+              if (busy) return;
+              busy = true;
+              try {
+                await Future.sync(onTap);
+              } finally {
+                busy = false;
+              }
+            },
+            child: Text(text, style: const TextStyle(fontSize: 24)),
+          ),
+        ),
+      );
 
   @override
   void dispose() {
     sub?.cancel();
     timer?.cancel();
-    tts.stop();
     stepInput.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final time = elapsed.toString().split('.').first;
     return Scaffold(
-      appBar: AppBar(title: const Text('里程記錄')),
       body: SafeArea(
-        child: Column(children: [
-          const SizedBox(height: 24),
-          Text((meters / 1000).toStringAsFixed(2),
-              style: const TextStyle(fontSize: 72, fontWeight: FontWeight.bold)),
-          const Text('公里'),
-          Text(time, style: const TextStyle(fontSize: 32)),
-          Text(msg),
-          const SizedBox(height: 16),
-          FilledButton(
-              onPressed: toggle, child: Text(sub == null ? '開始' : '停止並儲存')),
-          OutlinedButton(onPressed: reset, child: const Text('歸零')),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Text('語音播報：每 '),
-            SizedBox(
-              width: 80,
-              child: TextField(
-                controller: stepInput,
-                textAlign: TextAlign.center,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                onSubmitted: (_) => applyStep(),
-              ),
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Row(children: [
+            Expanded(child: Text(msg, style: const TextStyle(fontSize: 18))),
+            TextButton(
+              onPressed: () {
+                red.value = !red.value;
+                prefs?.setBool('red', red.value);
+              },
+              child: const Text('切換夜間色'),
             ),
-            const Text(' 公里 '),
-            TextButton(onPressed: applyStep, child: const Text('套用')),
           ]),
-          const Divider(height: 32),
-          Expanded(
-            child: ListView(
-                children: [for (final t in history) ListTile(title: Text(t))]),
+          FittedBox(
+            child: Text((meters / 1000).toStringAsFixed(2),
+                style: const TextStyle(
+                    fontSize: 110, fontWeight: FontWeight.w800)),
           ),
+          Text('公里\n$time',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 32)),
+          const SizedBox(height: 16),
+          Row(children: [
+            if (!active) big('開始', start),
+            if (active) big(paused ? '繼續' : '暫停', togglePause),
+            if (active) big('結束儲存', finish),
+          ]),
+          TextButton(onPressed: reset, child: const Text('歸零')),
+          TextField(
+            controller: stepInput,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onSubmitted: (_) => applyStep(),
+            decoration: InputDecoration(
+              labelText: '每幾公里語音播報',
+              suffixIcon: TextButton(
+                  onPressed: applyStep, child: const Text('套用')),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text('跑步紀錄', style: TextStyle(fontSize: 20)),
+          for (var i = 0; i < history.length; i++)
+            ListTile(
+              title: Text(history[i]),
+              trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => remove(i)),
+            ),
         ]),
       ),
     );
