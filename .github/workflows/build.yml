@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+env:
+  APP_NAME: 跑步里程
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -16,16 +18,27 @@ jobs:
         run: |
           flutter create --platforms=android mileage_app
           cp main.dart mileage_app/lib/main.dart
+          rm -rf mileage_app/test
           cd mileage_app
           flutter pub add geolocator flutter_tts shared_preferences
           M=android/app/src/main/AndroidManifest.xml
+          sed -i "s/android:label=\"[^\"]*\"/android:label=\"$APP_NAME\"/" $M
           for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION WAKE_LOCK POST_NOTIFICATIONS; do
             sed -i "/<application/i <uses-permission android:name=\"android.permission.$p\"/>" $M
           done
           sed -i '/<queries>/a <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>' $M
+          if [ -f ../icon.png ]; then
+            cp ../icon.png icon.png
+            flutter pub add dev:flutter_launcher_icons
+            printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: icon.png\n' > flutter_launcher_icons.yaml
+            dart run flutter_launcher_icons
+          fi
       - name: Build
-        run: cd mileage_app && flutter build apk --release
+        run: |
+          cd mileage_app
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "../$APP_NAME.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: mileage-apk
-          path: mileage_app/build/app/outputs/flutter-apk/app-release.apk
+          path: "*.apk"
