@@ -1,7 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
 env:
-  APP_NAME: 跑步里程
+  APP_NAME: 祥龍慢跑
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -20,19 +20,34 @@ jobs:
           cp main.dart mileage_app/lib/main.dart
           rm -rf mileage_app/test
           cd mileage_app
-          flutter pub add geolocator flutter_tts shared_preferences
+          flutter pub add geolocator flutter_tts shared_preferences permission_handler
           M=android/app/src/main/AndroidManifest.xml
           sed -i "s/android:label=\"[^\"]*\"/android:label=\"$APP_NAME\"/" $M
-          for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION WAKE_LOCK POST_NOTIFICATIONS; do
+          for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION WAKE_LOCK POST_NOTIFICATIONS ACCESS_BACKGROUND_LOCATION REQUEST_IGNORE_BATTERY_OPTIMIZATIONS; do
             sed -i "/<application/i <uses-permission android:name=\"android.permission.$p\"/>" $M
           done
           sed -i '/<queries>/a <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>' $M
           if [ -f ../icon.png ]; then
             cp ../icon.png icon.png
             flutter pub add dev:flutter_launcher_icons
-            printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: icon.png\n' > flutter_launcher_icons.yaml
+            printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: icon.png\n  adaptive_icon_background: "#101513"\n  adaptive_icon_foreground: icon.png\n  adaptive_icon_foreground_inset: 0\n' > flutter_launcher_icons.yaml
             dart run flutter_launcher_icons
           fi
+      - name: Black splash
+        run: |
+          R=mileage_app/android/app/src/main/res
+          X='<?xml version="1.0" encoding="utf-8"?>'
+          for d in drawable drawable-v21; do
+            echo "$X<layer-list xmlns:android=\"http://schemas.android.com/apk/res/android\"><item android:drawable=\"@android:color/black\"/></layer-list>" > $R/$d/launch_background.xml
+          done
+          for d in values-v31 values-night-v31; do
+            mkdir -p $R/$d
+            echo "$X<resources><style name=\"LaunchTheme\" parent=\"@android:style/Theme.Black.NoTitleBar\"><item name=\"android:windowSplashScreenBackground\">@android:color/black</item><item name=\"android:windowSplashScreenAnimatedIcon\">@android:color/transparent</item></style></resources>" > $R/$d/styles.xml
+          done
+      - name: Splash image
+        run: |
+          cp splash.jpg mileage_app/splash.jpg
+          sed -i 's/^  uses-material-design: true/&\n  assets:\n    - splash.jpg/' mileage_app/pubspec.yaml
       - name: Build
         run: |
           cd mileage_app
@@ -40,5 +55,5 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "../$APP_NAME.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: 跑步紀錄
+          name: 跑步歷史
           path: "*.apk"
