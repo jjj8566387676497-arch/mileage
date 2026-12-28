@@ -3,27 +3,82 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-final red = ValueNotifier<bool>(true); // 紅光夜視模式
+final night = ValueNotifier<bool>(false); // 夜跑紅光模式
 
 void main() => runApp(ValueListenableBuilder<bool>(
-    valueListenable: red,
-    builder: (_, isRed, __) {
-      final c = isRed ? const Color(0xFFFF5A4D) : const Color(0xFFB8F25A);
-      final base = ThemeData.dark();
+    valueListenable: night,
+    builder: (_, isNight, __) {
+      const c = Color(0xFFFF5A4D);
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: base.copyWith(
-          scaffoldBackgroundColor: Colors.black,
-          colorScheme: ColorScheme.dark(
-              primary: c, onPrimary: Colors.black, surface: Colors.black),
-          textTheme: base.textTheme.apply(bodyColor: c, displayColor: c),
-          iconTheme: IconThemeData(color: c),
-        ),
-        home: const Home(),
+        theme: isNight
+            ? ThemeData(
+                colorScheme: const ColorScheme.dark(
+                    primary: c,
+                    onPrimary: Colors.black,
+                    surface: Colors.black,
+                    onSurface: c,
+                    onSurfaceVariant: c))
+            : ThemeData(colorSchemeSeed: Colors.teal),
+        home: const Splash(),
       );
     }));
+
+class Splash extends StatefulWidget {
+  const Splash({super.key});
+  @override
+  State<Splash> createState() => _SplashState();
+}
+
+class _SplashState extends State<Splash> {
+  Timer? wait;
+  bool left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    wait = Timer(const Duration(seconds: 10), leave);
+  }
+
+  void leave() {
+    if (left || !mounted) return;
+    left = true;
+    wait?.cancel();
+    Navigator.of(context)
+        .pushReplacement(MaterialPageRoute(builder: (_) => const Home()));
+  }
+
+  @override
+  void dispose() {
+    wait?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF0A1428),
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: leave,
+          child: Stack(fit: StackFit.expand, children: [
+            Image.asset('splash.jpg', fit: BoxFit.cover),
+            const SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('點一下跳過',
+                      style: TextStyle(color: Colors.white70, fontSize: 16)),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+}
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -62,7 +117,7 @@ class _HomeState extends State<Home> {
   Future<void> setup() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
-    red.value = p.getBool('red') ?? true;
+    red.value = p.getBool('red') ?? false;
     setState(() {
       prefs = p;
       history = p.getStringList('trips') ?? [];
@@ -85,6 +140,11 @@ class _HomeState extends State<Home> {
       setState(() => msg = '請允許定位權限');
       return;
     }
+    // 鎖屏記錄需要的權限
+    await Permission.notification.request();
+    await Permission.locationAlways.request();
+    await Permission.ignoreBatteryOptimizations.request();
+    if (!mounted) return;
     setState(() {
       meters = 0;
       saved = Duration.zero;
@@ -97,11 +157,13 @@ class _HomeState extends State<Home> {
     sub = Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.best,
-        distanceFilter: 5,
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 1),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: '跑步記錄中',
           notificationText: '關閉螢幕仍會繼續',
           enableWakeLock: true,
+          setOngoing: true,
         ),
       ),
     ).listen(onPosition, onError: (_) => setState(() => msg = '定位發生錯誤'));
@@ -113,8 +175,10 @@ class _HomeState extends State<Home> {
   void onPosition(Position p) {
     if (paused || p.accuracy > 30) return;
     if (last != null) {
-      meters += Geolocator.distanceBetween(
+      final d = Geolocator.distanceBetween(
           last!.latitude, last!.longitude, p.latitude, p.longitude);
+      if (d < 5) return;
+      meters += d;
     }
     last = p;
     if (meters >= nextMark) {
@@ -203,22 +267,19 @@ class _HomeState extends State<Home> {
     prefs?.setInt('step', step);
   }
 
-  Widget big(String text, VoidCallback onTap) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 72)),
-            onPressed: () async {
-              if (busy) return;
-              busy = true;
-              try {
-                await Future.sync(onTap);
-              } finally {
-                busy = false;
-              }
-            },
-            child: Text(text, style: const TextStyle(fontSize: 24)),
-          ),
+  Widget button(String text, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.all(4),
+        child: FilledButton(
+          onPressed: () async {
+            if (busy) return;
+            busy = true;
+            try {
+              await Future.sync(onTap);
+            } finally {
+              busy = false;
+            }
+          },
+          child: Text(text, style: const TextStyle(fontSize: 22)),
         ),
       );
 
@@ -233,45 +294,48 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(title: const Text('里程記錄'), actions: [
+        TextButton(
+          onPressed: () {
+            night.value = !night.value;
+            prefs?.setBool('night', night.value);
+          },
+          child: Text(night.value ? '日間模式' : '夜跑模式'),
+        ),
+      ]),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          Row(children: [
-            Expanded(child: Text(msg, style: const TextStyle(fontSize: 18))),
-            TextButton(
-              onPressed: () {
-                red.value = !red.value;
-                prefs?.setBool('red', red.value);
-              },
-              child: const Text('切換夜間色'),
-            ),
-          ]),
-          FittedBox(
-            child: Text((meters / 1000).toStringAsFixed(2),
+          Column(children: [
+            Text((meters / 1000).toStringAsFixed(2),
                 style: const TextStyle(
-                    fontSize: 110, fontWeight: FontWeight.w800)),
-          ),
-          Text('公里\n$time',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 32)),
-          const SizedBox(height: 16),
-          Row(children: [
-            if (!active) big('開始', start),
-            if (active) big(paused ? '繼續' : '暫停', togglePause),
-            if (active) big('結束儲存', finish),
+                    fontSize: 88, fontWeight: FontWeight.bold)),
+            const Text('公里', style: TextStyle(fontSize: 20)),
+            Text(time, style: const TextStyle(fontSize: 36)),
+            Text(msg, style: const TextStyle(fontSize: 18)),
+            const SizedBox(height: 12),
+            Wrap(alignment: WrapAlignment.center, children: [
+              if (!active) button('開始', start),
+              if (active) button(paused ? '繼續' : '暫停', togglePause),
+              if (active) button('停止並儲存', finish),
+            ]),
+            OutlinedButton(onPressed: reset, child: const Text('歸零')),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Text('語音播報：每 '),
+              SizedBox(
+                width: 80,
+                child: TextField(
+                  controller: stepInput,
+                  textAlign: TextAlign.center,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  onSubmitted: (_) => applyStep(),
+                ),
+              ),
+              const Text(' 公里 '),
+              TextButton(onPressed: applyStep, child: const Text('套用')),
+            ]),
           ]),
-          TextButton(onPressed: reset, child: const Text('歸零')),
-          TextField(
-            controller: stepInput,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onSubmitted: (_) => applyStep(),
-            decoration: InputDecoration(
-              labelText: '每幾公里語音播報',
-              suffixIcon: TextButton(
-                  onPressed: applyStep, child: const Text('套用')),
-            ),
-          ),
-          const SizedBox(height: 24),
-          const Text('跑步紀錄', style: TextStyle(fontSize: 20)),
+          const Divider(height: 32),
           for (var i = 0; i < history.length; i++)
             ListTile(
               title: Text(history[i]),
