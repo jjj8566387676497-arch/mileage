@@ -63,9 +63,7 @@ class _SplashState extends State<Splash> {
           behavior: HitTestBehavior.opaque,
           onTap: leave,
           child: Stack(fit: StackFit.expand, children: [
-            // 整張圖依螢幕寬度顯示，上方用同色天空補滿
-            Image.asset('splash.jpg',
-                fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter),
+            Image.asset('splash.jpg', fit: BoxFit.cover),
             const SafeArea(
               child: Align(
                 alignment: Alignment.topRight,
