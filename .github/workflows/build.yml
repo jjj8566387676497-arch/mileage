@@ -1,7 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
 env:
-  APP_NAME: 跑步里程
+  APP_NAME: 祥龍慢跑
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -55,5 +55,5 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "../$APP_NAME.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: 祥龍慢跑
+          name: 跑步里程
           path: "*.apk"
