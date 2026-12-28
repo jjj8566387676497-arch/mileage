@@ -1,7 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
 env:
-  APP_NAME: 祥龍慢跑
+  APP_NAME: 跑步里程
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -20,7 +20,7 @@ jobs:
           cp main.dart mileage_app/lib/main.dart
           rm -rf mileage_app/test
           cd mileage_app
-          flutter pub add geolocator flutter_tts shared_preferences permission_handler
+          flutter pub add geolocator flutter_tts shared_preferences permission_handler:12.0.1
           M=android/app/src/main/AndroidManifest.xml
           sed -i "s/android:label=\"[^\"]*\"/android:label=\"$APP_NAME\"/" $M
           for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION WAKE_LOCK POST_NOTIFICATIONS ACCESS_BACKGROUND_LOCATION REQUEST_IGNORE_BATTERY_OPTIMIZATIONS; do
@@ -55,5 +55,5 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "../$APP_NAME.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: 跑步歷史
+          name: 祥龍慢跑
           path: "*.apk"
