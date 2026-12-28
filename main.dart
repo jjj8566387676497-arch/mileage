@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
@@ -117,7 +116,7 @@ class _HomeState extends State<Home> {
   Future<void> setup() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
-    red.value = p.getBool('red') ?? false;
+    night.value = p.getBool('night') ?? false;
     setState(() {
       prefs = p;
       history = p.getStringList('trips') ?? [];
