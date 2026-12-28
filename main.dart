@@ -58,12 +58,14 @@ class _SplashState extends State<Splash> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFF0A1428),
+        backgroundColor: const Color(0xFF030C18),
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: leave,
           child: Stack(fit: StackFit.expand, children: [
-            Image.asset('splash.jpg', fit: BoxFit.cover),
+            // 整張圖依螢幕寬度顯示，上方用同色天空補滿
+            Image.asset('splash.jpg',
+                fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter),
             const SafeArea(
               child: Align(
                 alignment: Alignment.topRight,
