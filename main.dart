@@ -22,6 +22,15 @@ void main() => runApp(ValueListenableBuilder<bool>(
                     onSurface: c,
                     onSurfaceVariant: c))
             : ThemeData(colorSchemeSeed: Colors.teal),
+        builder: (context, child) {
+          // 全 App 文字至少放大 1.3 倍
+          final mq = MediaQuery.of(context);
+          final scale = mq.textScaler.scale(10) / 10;
+          return MediaQuery(
+              data: mq.copyWith(
+                  textScaler: TextScaler.linear(scale < 1.3 ? 1.3 : scale)),
+              child: child!);
+        },
         home: const Splash(),
       );
     }));
@@ -97,7 +106,18 @@ class _HomeState extends State<Home> {
   double meters = 0;
   int step = 1000, nextMark = 1000;
   bool paused = false, busy = false;
-  String msg = '準備開跑';
+  String msg = '';
+  Timer? msgTimer;
+
+  // 提示訊息 5 秒後自動消失
+  void say(String text) {
+    if (!mounted) return;
+    msgTimer?.cancel();
+    setState(() => msg = text);
+    msgTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => msg = '');
+    });
+  }
   List<String> history = [];
 
   bool get active => sub != null;
@@ -128,7 +148,7 @@ class _HomeState extends State<Home> {
 
   Future<void> start() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      setState(() => msg = '請開啟手機定位');
+      say('請開啟手機定位');
       return;
     }
     var p = await Geolocator.checkPermission();
@@ -136,7 +156,7 @@ class _HomeState extends State<Home> {
       p = await Geolocator.requestPermission();
     }
     if (p != LocationPermission.always && p != LocationPermission.whileInUse) {
-      setState(() => msg = '請允許定位權限');
+      say('請允許定位權限');
       return;
     }
     // 鎖屏記錄需要的權限
@@ -151,8 +171,8 @@ class _HomeState extends State<Home> {
       nextMark = step;
       last = null;
       paused = false;
-      msg = '記錄中';
     });
+    say('記錄中');
     sub = Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.best,
@@ -165,7 +185,7 @@ class _HomeState extends State<Home> {
           setOngoing: true,
         ),
       ),
-    ).listen(onPosition, onError: (_) => setState(() => msg = '定位發生錯誤'));
+    ).listen(onPosition, onError: (_) => say('定位發生錯誤'));
     timer =
         Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     tts.speak('開始記錄');
@@ -199,8 +219,8 @@ class _HomeState extends State<Home> {
       }
       paused = !paused;
       last = null; // 暫停期間移動的距離不計
-      msg = paused ? '已暫停' : '記錄中';
     });
+    say(paused ? '已暫停' : '記錄中');
     tts.speak(paused ? '暫停' : '繼續');
   }
 
@@ -217,8 +237,12 @@ class _HomeState extends State<Home> {
     tts.speak('記錄結束，總共$km公里');
     setState(() {
       paused = false;
-      msg = '已儲存';
+      meters = 0; // 儲存後自動歸零
+      saved = Duration.zero;
+      nextMark = step;
+      last = null;
     });
+    say('已儲存');
   }
 
   Future<bool> confirm(String title) async =>
@@ -255,14 +279,14 @@ class _HomeState extends State<Home> {
     final km = double.tryParse(stepInput.text.trim().replaceAll(',', '.'));
     FocusScope.of(context).unfocus();
     if (km == null || km < 0.05 || km > 100) {
-      setState(() => msg = '請輸入 0.05 到 100 公里');
+      say('請輸入 0.05 到 100 公里');
       return;
     }
     setState(() {
       step = (km * 1000).round();
       nextMark = (meters ~/ step + 1) * step;
-      msg = '每${label(step)}播報';
     });
+    say('每${label(step)}播報');
     prefs?.setInt('step', step);
   }
 
@@ -286,6 +310,7 @@ class _HomeState extends State<Home> {
   void dispose() {
     sub?.cancel();
     timer?.cancel();
+    msgTimer?.cancel();
     stepInput.dispose();
     super.dispose();
   }
@@ -298,6 +323,7 @@ class _HomeState extends State<Home> {
           onPressed: () {
             night.value = !night.value;
             prefs?.setBool('night', night.value);
+            setState(() {}); // 按鈕文字立即更新
           },
           child: Text(night.value ? '日間模式' : '夜跑模式'),
         ),
@@ -305,9 +331,12 @@ class _HomeState extends State<Home> {
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
           Column(children: [
-            Text((meters / 1000).toStringAsFixed(2),
-                style: const TextStyle(
-                    fontSize: 88, fontWeight: FontWeight.bold)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text((meters / 1000).toStringAsFixed(2),
+                  style: const TextStyle(
+                      fontSize: 90, fontWeight: FontWeight.bold)),
+            ),
             const Text('公里', style: TextStyle(fontSize: 20)),
             Text(time, style: const TextStyle(fontSize: 36)),
             Text(msg, style: const TextStyle(fontSize: 18)),
@@ -318,10 +347,13 @@ class _HomeState extends State<Home> {
               if (active) button('停止並儲存', finish),
             ]),
             OutlinedButton(onPressed: reset, child: const Text('歸零')),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
               const Text('語音播報：每 '),
               SizedBox(
-                width: 80,
+                width: 110,
                 child: TextField(
                   controller: stepInput,
                   textAlign: TextAlign.center,
