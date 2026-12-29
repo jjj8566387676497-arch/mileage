@@ -5,30 +5,29 @@ import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-final night = ValueNotifier<bool>(false); // 夜跑紅光模式
+final night = ValueNotifier<bool>(false); // 夜跑模式：黑底白字
 
 void main() => runApp(ValueListenableBuilder<bool>(
     valueListenable: night,
     builder: (_, isNight, __) {
-      const c = Color(0xFFFF5A4D);
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: isNight
             ? ThemeData(
                 colorScheme: const ColorScheme.dark(
-                    primary: c,
+                    primary: Colors.white,
                     onPrimary: Colors.black,
                     surface: Colors.black,
-                    onSurface: c,
-                    onSurfaceVariant: c))
+                    onSurface: Colors.white,
+                    onSurfaceVariant: Colors.white))
             : ThemeData(colorSchemeSeed: Colors.teal),
         builder: (context, child) {
-          // 全 App 文字至少放大 1.3 倍
+          // 全 App 文字至少放大 1.4 倍
           final mq = MediaQuery.of(context);
           final scale = mq.textScaler.scale(10) / 10;
           return MediaQuery(
               data: mq.copyWith(
-                  textScaler: TextScaler.linear(scale < 1.3 ? 1.3 : scale)),
+                  textScaler: TextScaler.linear(scale < 1.4 ? 1.4 : scale)),
               child: child!);
         },
         home: const Splash(),
@@ -337,9 +336,9 @@ class _HomeState extends State<Home> {
                   style: const TextStyle(
                       fontSize: 90, fontWeight: FontWeight.bold)),
             ),
-            const Text('公里', style: TextStyle(fontSize: 20)),
+            const Text('公里', style: TextStyle(fontSize: 24)),
             Text(time, style: const TextStyle(fontSize: 36)),
-            Text(msg, style: const TextStyle(fontSize: 18)),
+            Text(msg, style: const TextStyle(fontSize: 22)),
             const SizedBox(height: 12),
             Wrap(alignment: WrapAlignment.center, children: [
               if (!active) button('開始', start),
