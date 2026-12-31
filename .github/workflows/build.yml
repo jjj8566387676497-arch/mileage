@@ -48,6 +48,44 @@ jobs:
         run: |
           cp splash.jpg mileage_app/splash.jpg
           sed -i 's/^  uses-material-design: true/&\n  assets:\n    - splash.jpg/' mileage_app/pubspec.yaml
+      - name: Volume and power saving
+        run: |
+          cat > mileage_app/android/app/src/main/kotlin/com/example/mileage_app/MainActivity.kt <<'EOF'
+          package com.example.mileage_app
+
+          import android.content.Context
+          import android.content.Intent
+          import android.media.AudioManager
+          import android.os.Bundle
+          import android.os.PowerManager
+          import android.provider.Settings
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  volumeControlStream = AudioManager.STREAM_MUSIC
+              }
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "run/system")
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "isPowerSave" -> result.success(
+                                  (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode)
+                              "openPowerSave" -> {
+                                  startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                                  result.success(null)
+                              }
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
+          }
+          EOF
       - name: Build
         run: |
           cd mileage_app
