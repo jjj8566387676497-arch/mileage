@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -124,6 +125,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  static const system = MethodChannel('run/system');
   final tts = FlutterTts();
   final stepInput = TextEditingController(text: '1');
   SharedPreferences? prefs;
@@ -176,6 +178,14 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> start() async {
+    // 省電模式開啟時先詢問
+    if (await system.invokeMethod<bool>('isPowerSave') ?? false) {
+      if (!mounted) return;
+      if (await confirm('省電模式會讓記錄或語音中斷。\n要前往關閉嗎？')) {
+        await system.invokeMethod('openPowerSave');
+        return; // 關閉後回來再按一次開始
+      }
+    }
     if (!await Geolocator.isLocationServiceEnabled()) {
       say('請開啟手機定位');
       return;
