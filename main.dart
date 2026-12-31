@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
@@ -7,20 +8,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 final night = ValueNotifier<bool>(false); // 夜跑模式：黑底白字
 
+// 按鈕只用兩色。second：停止、歸零、刪除、取消
+ButtonStyle btn(bool isNight, [bool second = false]) {
+  final color = isNight
+      ? (second ? const Color(0xFFFFB020) : Colors.white)
+      : (second ? const Color(0xFFF57C00) : const Color(0xFF2454E6));
+  return FilledButton.styleFrom(
+    backgroundColor: isNight ? const Color(0xFF1C1C1E) : color,
+    foregroundColor:
+        isNight ? Colors.white : (second ? Colors.black : Colors.white),
+    side: isNight ? BorderSide(color: color, width: 3) : BorderSide.none,
+    minimumSize: const Size(64, 56),
+    elevation: 3,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  );
+}
+
+ThemeData theme(bool isNight) {
+  final fg = isNight ? Colors.white : const Color(0xFF12203A);
+  final bg = isNight ? Colors.black : const Color(0xFFEEF2F8);
+  final scheme = ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2454E6),
+          brightness: isNight ? Brightness.dark : Brightness.light)
+      .copyWith(
+          primary: isNight ? Colors.white : const Color(0xFF2454E6),
+          onPrimary: isNight ? Colors.black : Colors.white,
+          surface: bg,
+          onSurface: fg,
+          onSurfaceVariant: fg);
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: bg,
+    filledButtonTheme: FilledButtonThemeData(style: btn(isNight)),
+  );
+}
+
 void main() => runApp(ValueListenableBuilder<bool>(
     valueListenable: night,
     builder: (_, isNight, __) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: isNight
-            ? ThemeData(
-                colorScheme: const ColorScheme.dark(
-                    primary: Colors.white,
-                    onPrimary: Colors.black,
-                    surface: Colors.black,
-                    onSurface: Colors.white,
-                    onSurfaceVariant: Colors.white))
-            : ThemeData(colorSchemeSeed: Colors.teal),
+        theme: theme(isNight),
         builder: (context, child) {
           // 全 App 文字至少放大 1.4 倍
           final mq = MediaQuery.of(context);
@@ -72,13 +100,15 @@ class _SplashState extends State<Splash> {
           onTap: leave,
           child: Stack(fit: StackFit.expand, children: [
             Image.asset('splash.jpg', fit: BoxFit.cover),
-            const SafeArea(
+            SafeArea(
               child: Align(
                 alignment: Alignment.topRight,
                 child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('點一下跳過',
-                      style: TextStyle(color: Colors.white70, fontSize: 16)),
+                  padding: const EdgeInsets.all(16),
+                  child: FilledButton.icon(
+                      onPressed: leave,
+                      icon: const Icon(Icons.skip_next),
+                      label: const Text('跳過')),
                 ),
               ),
             ),
@@ -231,7 +261,7 @@ class _HomeState extends State<Home> {
     timer?.cancel();
     final km = (meters / 1000).toStringAsFixed(2);
     history.insert(
-        0, '${DateTime.now().toString().substring(0, 16)}\n$km 公里　$time');
+        0, '${DateTime.now().toString().substring(0, 16)}\n${km.padLeft(6, '0')} 公里　$time');
     await prefs?.setStringList('trips', history);
     tts.speak('記錄結束，總共$km公里');
     setState(() {
@@ -248,9 +278,10 @@ class _HomeState extends State<Home> {
       await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(title: Text(title), actions: [
-          TextButton(
+          FilledButton(
+              style: btn(night.value, true),
               onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          TextButton(
+          FilledButton(
               onPressed: () => Navigator.pop(c, true), child: const Text('確定')),
         ]),
       ) ??
@@ -289,21 +320,31 @@ class _HomeState extends State<Home> {
     prefs?.setInt('step', step);
   }
 
-  Widget button(String text, VoidCallback onTap) => Padding(
-        padding: const EdgeInsets.all(4),
-        child: FilledButton(
-          onPressed: () async {
-            if (busy) return;
-            busy = true;
-            try {
-              await Future.sync(onTap);
-            } finally {
-              busy = false;
-            }
-          },
-          child: Text(text, style: const TextStyle(fontSize: 22)),
-        ),
-      );
+  // 大按鈕：實色、圖示、邊框與陰影
+  Widget button(String text, IconData icon, VoidCallback onTap,
+      {bool second = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: FilledButton.icon(
+        style: btn(night.value, second).copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(68))),
+        icon: Icon(icon, size: 30),
+        label: FittedBox(
+            child: Text(text,
+                style: const TextStyle(
+                    fontSize: 22, fontWeight: FontWeight.bold))),
+        onPressed: () async {
+          if (busy) return;
+          busy = true;
+          try {
+            await Future.sync(onTap);
+          } finally {
+            busy = false;
+          }
+        },
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -316,62 +357,124 @@ class _HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = night.value;
+    const white = Colors.white;
     return Scaffold(
-      appBar: AppBar(title: const Text('里程記錄'), actions: [
-        TextButton(
-          onPressed: () {
-            night.value = !night.value;
-            prefs?.setBool('night', night.value);
-            setState(() {}); // 按鈕文字立即更新
-          },
-          child: Text(night.value ? '日間模式' : '夜跑模式'),
-        ),
-      ]),
+      appBar: AppBar(
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          title: const Text('里程記錄',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.icon(
+                onPressed: () {
+                  night.value = !night.value;
+                  prefs?.setBool('night', night.value);
+                  setState(() {});
+                },
+                icon: Icon(dark ? Icons.light_mode : Icons.dark_mode),
+                label: Text(dark ? '日間' : '夜跑'),
+              ),
+            ),
+          ]),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          Column(children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text((meters / 1000).toStringAsFixed(2),
-                  style: const TextStyle(
-                      fontSize: 90, fontWeight: FontWeight.bold)),
+          // 成績面板
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: dark ? Colors.black : null,
+              gradient: dark
+                  ? null
+                  : const LinearGradient(
+                      colors: [Color(0xFF0B1F4D), Color(0xFF2454E6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(28),
+              border: dark ? Border.all(color: white, width: 2) : null,
             ),
-            const Text('公里', style: TextStyle(fontSize: 24)),
-            Text(time, style: const TextStyle(fontSize: 36)),
-            Text(msg, style: const TextStyle(fontSize: 22)),
-            const SizedBox(height: 12),
-            Wrap(alignment: WrapAlignment.center, children: [
-              if (!active) button('開始', start),
-              if (active) button(paused ? '繼續' : '暫停', togglePause),
-              if (active) button('停止並儲存', finish),
-            ]),
-            OutlinedButton(onPressed: reset, child: const Text('歸零')),
-            Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-              const Text('語音播報：每 '),
-              SizedBox(
-                width: 110,
-                child: TextField(
-                  controller: stepInput,
-                  textAlign: TextAlign.center,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  onSubmitted: (_) => applyStep(),
-                ),
+            child: Column(children: [
+              FittedBox(
+                child: Text((meters / 1000).toStringAsFixed(2).padLeft(6, '0'),
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(
+                        color: white,
+                        fontSize: 110,
+                        height: 1.0,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: [FontFeature.tabularFigures()])),
               ),
-              const Text(' 公里 '),
-              TextButton(onPressed: applyStep, child: const Text('套用')),
+              const Text('公里',
+                  style: TextStyle(
+                      color: white,
+                      fontSize: 24,
+                      height: 1.0,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              Text(time,
+                  style: const TextStyle(
+                      color: white,
+                      fontSize: 38,
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: [FontFeature.tabularFigures()])),
             ]),
+          ),
+          if (msg.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(msg,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 22, fontWeight: FontWeight.bold)),
+            ),
+          if (!active) button('開始', Icons.play_arrow, start),
+          if (active)
+            button(paused ? '繼續' : '暫停',
+                paused ? Icons.play_arrow : Icons.pause, togglePause),
+          if (active) button('停止並儲存', Icons.stop, finish, second: true),
+          button('歸零', Icons.refresh, reset, second: true),
+          const SizedBox(height: 24),
+          const Text('語音播報距離',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: stepInput,
+                textAlign: TextAlign.center,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onSubmitted: (_) => applyStep(),
+                decoration: const InputDecoration(
+                    border: OutlineInputBorder(), suffixText: '公里'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(onPressed: applyStep, child: const Text('套用')),
           ]),
-          const Divider(height: 32),
+          const SizedBox(height: 24),
+          const Text('跑步紀錄',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           for (var i = 0; i < history.length; i++)
-            ListTile(
-              title: Text(history[i]),
-              trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => remove(i)),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(history[i], style: const TextStyle(fontSize: 18)),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.icon(
+                          style: btn(night.value, true),
+                          onPressed: () => remove(i),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('刪除'),
+                        ),
+                      ),
+                    ]),
+              ),
             ),
         ]),
       ),
