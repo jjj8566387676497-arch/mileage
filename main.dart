@@ -383,8 +383,8 @@ class _HomeState extends State<Home> {
                   prefs?.setBool('night', night.value);
                   setState(() {});
                 },
-                icon: Icon(dark ? Icons.light_mode : Icons.dark_mode),
-                label: Text(dark ? '日間' : '夜跑'),
+                icon: Icon(dark ? Icons.dark_mode : Icons.light_mode),
+                label: Text(dark ? '夜跑' : '日間'),
               ),
             ),
           ]),
